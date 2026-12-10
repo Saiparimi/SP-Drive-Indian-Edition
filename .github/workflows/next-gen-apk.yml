@@ -5,6 +5,7 @@ on:
     branches: [next-gen]
     paths:
       - "SP-Drive-NextGen-v3-Verified-Fix.zip"
+      - ".github/workflows/next-gen-apk.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,7 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -64,4 +64,3 @@ jobs:
           path: release/SP-Drive-NextGen-v3.apk
           if-no-files-found: error
           retention-days: 90
-
