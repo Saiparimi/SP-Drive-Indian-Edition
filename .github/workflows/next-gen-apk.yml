@@ -15,6 +15,9 @@ jobs:
   build:
     name: Build separate Next Gen APK
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Check out next-gen branch
         uses: actions/checkout@v4
@@ -25,8 +28,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        run: |
+          test -x "$ANDROID_HOME/platform-tools/adb" || {
+            echo "Android platform-tools are not present on this runner."
+            exit 1
+          }
+          echo "Android SDK found at $ANDROID_HOME"
+          "$ANDROID_HOME/platform-tools/adb" version
 
       - name: Extract verified Android project
         run: |
@@ -36,7 +45,7 @@ jobs:
           PROJECT_DIR="$(dirname "$(find "$GITHUB_WORKSPACE/build-src" -type f -name gradlew -print -quit)")"
           if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/gradlew" ]; then
             echo "Could not find Gradle wrapper inside the uploaded ZIP."
-            find build-src -maxdepth 4 -type f | head -100
+            find build-src -maxdepth 5 -type f | head -100
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
@@ -55,7 +64,12 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/release"
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v3.apk"
+          APK_PATH="$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK_PATH" ]; then
+            echo "Gradle finished but no APK was found."
+            exit 1
+          fi
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v3.apk"
 
       - name: Upload separate APK
         uses: actions/upload-artifact@v4
