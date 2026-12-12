@@ -1,10 +1,10 @@
-name: SP Drive Next Gen v3 APK
+name: SP Drive Next Gen v4 APK
 
 on:
   push:
     branches: [next-gen]
     paths:
-      - "SP-Drive-NextGen-v3-Verified-Fix.zip"
+      - "SP-Drive-NextGen-v4-Flagship.zip"
       - ".github/workflows/next-gen-apk.yml"
   workflow_dispatch:
 
@@ -13,13 +13,10 @@ permissions:
 
 jobs:
   build:
-    name: Build separate Next Gen APK
+    name: Build SP Drive Next Gen v4 APK
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
-      - name: Check out next-gen branch
+      - name: Check out v4 package
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -27,26 +24,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
-      - name: Verify Android SDK
-        run: |
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/platform-tools/adb" version
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Extract verified Android project
+      - name: Extract v4 Android project
         run: |
-          test -f SP-Drive-NextGen-v3-Verified-Fix.zip
+          test -s SP-Drive-NextGen-v4-Flagship.zip
           mkdir -p build-src
-          unzip -q SP-Drive-NextGen-v3-Verified-Fix.zip -d build-src
+          unzip -q SP-Drive-NextGen-v4-Flagship.zip -d build-src
           PROJECT_DIR="$(dirname "$(find "$GITHUB_WORKSPACE/build-src" -type f -name gradlew -print -quit)")"
           if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "Could not find Gradle wrapper inside the ZIP."
+            echo "Could not find Gradle wrapper inside the v4 ZIP."
             find build-src -maxdepth 5 -type f | head -100
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build debug APK
+      - name: Build v4 debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           chmod +x ./gradlew
@@ -55,21 +51,16 @@ jobs:
       - name: Verify and stage APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          if [ -z "$APK_PATH" ]; then
-            echo "Build completed but debug APK was not found."
-            find app/build/outputs -type f -name '*.apk' -print || true
-            exit 1
-          fi
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
           mkdir -p "$GITHUB_WORKSPACE/release"
-          cp "$APK_PATH" "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v3.apk"
-          test -s "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v3.apk"
-          ls -lh "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v3.apk"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v4.apk"
+          ls -lh "$GITHUB_WORKSPACE/release/SP-Drive-NextGen-v4.apk"
 
-      - name: Upload separate APK
+      - name: Upload v4 APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v3-APK
-          path: release/SP-Drive-NextGen-v3.apk
+          name: SP-Drive-NextGen-v4-APK
+          path: release/SP-Drive-NextGen-v4.apk
           if-no-files-found: error
           retention-days: 90
