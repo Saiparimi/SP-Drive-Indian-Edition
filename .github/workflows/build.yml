@@ -1,9 +1,12 @@
 
-name: Build SP Drive Android APK
+name: Build SP Drive NextGen v5.3 APK
 
 on:
   push:
     branches: [main]
+    paths:
+      - "SP-Drive-NextGen-v5.3.zip"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
@@ -11,23 +14,29 @@ permissions:
 
 jobs:
   build:
+    name: Build NextGen Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Extract NextGen project
+        shell: bash
         run: |
-          unzip -o SP-Drive-Indian-Edition-GitHub-Updated.zip -d extracted
-          PROJECT_DIR="$(dirname "$(find "$GITHUB_WORKSPACE/extracted" -type f -name gradlew -print -quit)")"
+          set -euo pipefail
 
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "Could not find gradlew inside ZIP"
-            find extracted -maxdepth 4 -type f | head -100
+          unzip -o SP-Drive-NextGen-v5.3.zip -d extracted
+
+          GRADLEW="$(find "$GITHUB_WORKSPACE/extracted" \
+            -type f -name gradlew -print -quit)"
+
+          if [ -z "$GRADLEW" ]; then
+            echo "gradlew not found in ZIP"
             exit 1
           fi
 
+          PROJECT_DIR="$(dirname "$GRADLEW")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java
@@ -48,9 +57,24 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Locate APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find "$PROJECT_DIR" \
+            -type f -path '*/build/outputs/apk/*/*.apk' \
+            -print -quit)"
+
+          if [ -z "$APK_PATH" ]; then
+            echo "APK not found"
+            exit 1
+          fi
+
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-Android-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          name: SP-Drive-NextGen-v5.3-APK
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
