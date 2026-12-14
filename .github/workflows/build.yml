@@ -1,11 +1,11 @@
 
-name: Build SP Drive NextGen v5.4 APK
+name: Build SP Drive NextGen v5.5 APK
 
 on:
   push:
     branches: [main]
     paths:
-      - "SP-Drive-NextGen-v5_4-Merged.zip"
+      - "SP-Drive-NextGen-v5_5-Merged.zip"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build NextGen v5.4 Android APK
+    name: Build NextGen v5.5 Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -34,8 +34,11 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          set -e
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          set -euo pipefail
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort | tail -n 1)"
+
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found"
             exit 1
@@ -48,13 +51,15 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Extract v5.4 project
+      - name: Extract v5.5 project
         shell: bash
         run: |
           set -euo pipefail
-          unzip -o SP-Drive-NextGen-v5_4-Merged.zip -d extracted
+
+          unzip -o SP-Drive-NextGen-v5_5-Merged.zip -d extracted
 
           GRADLEW="$(find extracted -type f -name gradlew -print -quit)"
+
           if [ -z "$GRADLEW" ]; then
             echo "ERROR: Gradle wrapper not found"
             exit 1
@@ -75,8 +80,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           APK_PATH="$(find "$PROJECT_DIR" -type f \
-            -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -print -quit)"
 
           if [ -z "$APK_PATH" ]; then
             echo "ERROR: APK not generated"
@@ -85,10 +92,10 @@ jobs:
 
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 
-      - name: Upload v5.4 APK
+      - name: Upload v5.5 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v5.4-APK
+          name: SP-Drive-NextGen-v5.5-APK
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30
