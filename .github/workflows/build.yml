@@ -17,6 +17,10 @@ jobs:
     name: Build NextGen v5.4 Android APK
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,18 +31,30 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Extract v5.4 project
         shell: bash
         run: |
           set -euo pipefail
-
           unzip -o SP-Drive-NextGen-v5_4-Merged.zip -d extracted
 
           GRADLEW="$(find extracted -type f -name gradlew -print -quit)"
-
           if [ -z "$GRADLEW" ]; then
             echo "ERROR: Gradle wrapper not found"
             exit 1
@@ -46,8 +62,6 @@ jobs:
 
           PROJECT_DIR="$(dirname "$GRADLEW")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Project directory: $PROJECT_DIR"
 
       - name: Build Android APK
         shell: bash
@@ -61,10 +75,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          APK_PATH="$(find "$PROJECT_DIR" \
-            -type f -path '*/build/outputs/apk/debug/*.apk' \
-            -print -quit)"
+          APK_PATH="$(find "$PROJECT_DIR" -type f \
+            -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
 
           if [ -z "$APK_PATH" ]; then
             echo "ERROR: APK not generated"
@@ -72,7 +84,6 @@ jobs:
           fi
 
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
-          echo "APK found: $APK_PATH"
 
       - name: Upload v5.4 APK
         uses: actions/upload-artifact@v4
