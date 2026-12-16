@@ -1,12 +1,10 @@
-
-name: Build SP Drive NextGen v5.5 APK
+name: Build SP Drive NextGen v5.6 APK
 
 on:
   push:
     branches: [main]
     paths:
-      - "SP-Drive-NextGen-v5_5-Merged.zip"
-      - ".github/workflows/build.yml"
+      - "SP-Drive-NextGen-v5_6-Merged.zip"
   workflow_dispatch:
 
 permissions:
@@ -14,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build NextGen v5.5 Android APK
+    name: Build NextGen v5.6 Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -36,8 +34,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
-            -type f -name sdkmanager | sort | tail -n 1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
 
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found"
@@ -48,15 +45,15 @@ jobs:
 
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
             "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+            "platforms;android-36.1" \
+            "build-tools;36.1.0"
 
-      - name: Extract v5.5 project
+      - name: Extract v5.6 project
         shell: bash
         run: |
           set -euo pipefail
 
-          unzip -o SP-Drive-NextGen-v5_5-Merged.zip -d extracted
+          unzip -o SP-Drive-NextGen-v5_6-Merged.zip -d extracted
 
           GRADLEW="$(find extracted -type f -name gradlew -print -quit)"
 
@@ -92,10 +89,10 @@ jobs:
 
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 
-      - name: Upload v5.5 APK
+      - name: Upload v5.6 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v5.5-APK
+          name: SP-Drive-NextGen-v5.6-APK
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30
