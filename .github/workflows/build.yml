@@ -1,10 +1,11 @@
-name: Build SP Drive NextGen v5.7 APK
+
+name: Build SP Drive NextGen v5.8 APK
 
 on:
   push:
     branches: [main]
     paths:
-      - "SP-Drive-NextGen-v5_7-Merged.zip"
+      - "SP-Drive-NextGen-v5_8-SaiParimi.zip"
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build NextGen v5.7 Android APK
+    name: Build NextGen v5.8 Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -34,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
 
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found"
@@ -46,23 +47,39 @@ jobs:
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
             "platform-tools" \
             "platforms;android-36.1" \
-            "build-tools;36.1.0"
+            "build-tools;36.0.0"
 
-      - name: Extract v5.7 project
+      - name: Extract v5.8 project
         shell: bash
         run: |
           set -euo pipefail
 
-          unzip -o SP-Drive-NextGen-v5_7-Merged.zip -d extracted
+          ZIP_FILE="SP-Drive-NextGen-v5_8-SaiParimi.zip"
 
-          GRADLEW="$(find extracted -type f -name gradlew -print -quit)"
-
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: Gradle wrapper not found"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: ZIP file missing"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$GRADLEW")"
+          mkdir -p extracted
+          unzip -q -o "$ZIP_FILE" -d extracted
+
+          if [ -f "extracted/gradlew" ]; then
+            PROJECT_DIR="$GITHUB_WORKSPACE/extracted"
+          else
+            GRADLEW="$(find extracted -type f -name gradlew -print -quit)"
+            if [ -z "$GRADLEW" ]; then
+              echo "ERROR: Gradle wrapper not found"
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$GITHUB_WORKSPACE/$GRADLEW")"
+          fi
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            echo "ERROR: Gradle settings file missing"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Build Android APK
@@ -89,10 +106,10 @@ jobs:
 
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 
-      - name: Upload v5.7 APK
+      - name: Upload v5.8 APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v5.7-APK
+          name: SP-Drive-NextGen-v5.8-SaiParimi-APK
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30
