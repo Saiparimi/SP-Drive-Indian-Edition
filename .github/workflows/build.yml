@@ -27,11 +27,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+
+      - name: Verify Java version
+        run: java -version
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -81,7 +84,6 @@ jobs:
               echo "ERROR: Missing $required"
               exit 1
             }
-
           done
 
           chmod +x "$PROJECT_DIR/gradlew"
@@ -93,21 +95,21 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache testDebugUnitTest
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace testDebugUnitTest
 
       - name: Run Android lint
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache lintDebug
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace lintDebug
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache assembleDebug
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleDebug
 
       - name: Verify and prepare APK
         shell: bash
