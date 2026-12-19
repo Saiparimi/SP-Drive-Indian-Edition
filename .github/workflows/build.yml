@@ -1,139 +1,136 @@
-
-name: Build SP Drive NextGen v6.0 Flagship APK
+name: Build SP Drive NextGen v6.1 Flagship APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths:
-      - "SP-Drive-NextGen-v6_0-Flagship-SaiParimi.zip"
+      - "SP-Drive-NextGen-v6_1-Flagship-SaiParimi.zip"
       - ".github/workflows/build.yml"
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: sp-drive-v6-build-${{ github.ref }}
+  group: sp-drive-v6-1-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Test, lint and build v6.0 APK
+    name: Test, lint and build v6.1 APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+
+    env:
+      PACKAGE_ZIP: SP-Drive-NextGen-v6_1-Flagship-SaiParimi.zip
+      PROJECT_DIR: ${{ runner.temp }}/sp-drive-v6-1-project
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-
-      - name: Verify Java version
-        run: java -version
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: SP-Drive-NextGen-v6_1-Flagship-SaiParimi.zip
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
 
-      - name: Install Android SDK packages
+      - name: Install required Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDKMANAGER="$(command -v sdkmanager)"
-
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
+          sdkmanager --install \
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
-      - name: Extract and validate project
+      - name: Extract and validate v6.1 project
         shell: bash
         run: |
           set -euo pipefail
 
-          PACKAGE_ZIP="SP-Drive-NextGen-v6_0-Flagship-SaiParimi.zip"
-
-          test -s "$PACKAGE_ZIP" || {
-            echo "ERROR: Project ZIP not found"
+          if [ ! -s "$PACKAGE_ZIP" ]; then
+            echo "ERROR: $PACKAGE_ZIP was not found in the repository root."
+            echo "Upload the ZIP using this exact filename (without (1), (2), etc.)."
             exit 1
-          }
+          fi
 
-          PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v6"
-
+          rm -rf "$PROJECT_DIR"
           mkdir -p "$PROJECT_DIR"
-
           unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
 
-          for required in \
-            gradlew \
-            settings.gradle.kts \
-            app/build.gradle.kts \
-            app/src/main/AndroidManifest.xml \
-            gradle/wrapper/gradle-wrapper.jar; do
+          required_files=(
+            "gradlew"
+            "settings.gradle.kts"
+            "build.gradle.kts"
+            "gradle/wrapper/gradle-wrapper.jar"
+            "gradle/wrapper/gradle-wrapper.properties"
+            "gradle/libs.versions.toml"
+            "app/build.gradle.kts"
+            "app/src/main/AndroidManifest.xml"
+          )
 
-            test -f "$PROJECT_DIR/$required" || {
-              echo "ERROR: Missing $required"
+          for file in "${required_files[@]}"; do
+            if [ ! -s "$PROJECT_DIR/$file" ]; then
+              echo "ERROR: Required project file is missing or empty: $file"
               exit 1
-            }
+            fi
           done
 
           chmod +x "$PROJECT_DIR/gradlew"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project extracted successfully."
+          echo "Gradle wrapper:"
+          grep '^distributionUrl=' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          echo "Android Gradle Plugin:"
+          grep -E '^agp[[:space:]]*=' "$PROJECT_DIR/gradle/libs.versions.toml"
 
       - name: Run unit tests
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace testDebugUnitTest
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain testDebugUnitTest
 
       - name: Run Android lint
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace lintDebug
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain lintDebug
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleDebug
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain assembleDebug
 
-      - name: Verify and prepare APK
+      - name: Verify and stage APK
         shell: bash
         run: |
           set -euo pipefail
 
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          test -s "$APK_PATH" || {
-            echo "ERROR: APK was not generated"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: Build finished without producing app-debug.apk."
             exit 1
-          }
+          fi
 
-          mkdir -p dist
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v6.1-Flagship.apk"
+          sha256sum "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v6.1-Flagship.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v6.1-Flagship.apk"
 
-          cp "$APK_PATH" \
-            dist/SP-Drive-NextGen-v6.0-Flagship.apk
-
-          echo "APK successfully generated."
-
-      - name: Upload APK artifact
+      - name: Upload v6.1 APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v6.0-Flagship-APK
-          path: dist/SP-Drive-NextGen-v6.0-Flagship.apk
+          name: SP-Drive-NextGen-v6.1-Flagship-APK
+          path: dist/SP-Drive-NextGen-v6.1-Flagship.apk
           if-no-files-found: error
           retention-days: 30
