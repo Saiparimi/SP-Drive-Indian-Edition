@@ -35,13 +35,18 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
+
           SDKMANAGER="$(command -v sdkmanager)"
+
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
           "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36.1" \
@@ -53,13 +58,16 @@ jobs:
           set -euo pipefail
 
           PACKAGE_ZIP="SP-Drive-NextGen-v6_0-Flagship-SaiParimi.zip"
+
           test -s "$PACKAGE_ZIP" || {
             echo "ERROR: Project ZIP not found"
             exit 1
           }
 
           PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v6"
+
           mkdir -p "$PROJECT_DIR"
+
           unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
 
           for required in \
@@ -68,40 +76,57 @@ jobs:
             app/build.gradle.kts \
             app/src/main/AndroidManifest.xml \
             gradle/wrapper/gradle-wrapper.jar; do
+
             test -f "$PROJECT_DIR/$required" || {
               echo "ERROR: Missing $required"
               exit 1
             }
+
           done
 
           chmod +x "$PROJECT_DIR/gradlew"
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Run unit tests
+        shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
           ./gradlew --no-daemon --no-configuration-cache testDebugUnitTest
 
       - name: Run Android lint
+        shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
           ./gradlew --no-daemon --no-configuration-cache lintDebug
 
       - name: Build debug APK
+        shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
           ./gradlew --no-daemon --no-configuration-cache assembleDebug
 
       - name: Verify and prepare APK
+        shell: bash
         run: |
           set -euo pipefail
+
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
           test -s "$APK_PATH" || {
             echo "ERROR: APK was not generated"
             exit 1
           }
+
           mkdir -p dist
-          cp "$APK_PATH" dist/SP-Drive-NextGen-v6.0-Flagship.apk
+
+          cp "$APK_PATH" \
+            dist/SP-Drive-NextGen-v6.0-Flagship.apk
+
+          echo "APK successfully generated."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
