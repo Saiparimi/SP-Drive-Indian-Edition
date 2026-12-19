@@ -6,11 +6,6 @@ on:
     branches: [main, master]
     paths:
       - "SP-Drive-NextGen-v6_0-Flagship-SaiParimi.zip"
-      - "app/**"
-      - "gradle/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
-      - "gradle.properties"
       - ".github/workflows/build.yml"
   pull_request:
   workflow_dispatch:
@@ -37,94 +32,78 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install required Android SDK packages
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
-          fi
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: Android sdkmanager was not found"
-            exit 1
-          fi
-
+          SDKMANAGER="$(command -v sdkmanager)"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
-      - name: Prepare project source
+      - name: Extract and validate project
         shell: bash
         run: |
           set -euo pipefail
 
           PACKAGE_ZIP="SP-Drive-NextGen-v6_0-Flagship-SaiParimi.zip"
-          if [ -f "$PACKAGE_ZIP" ]; then
-            PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v6"
-            mkdir -p "$PROJECT_DIR"
-            unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
-          else
-            PROJECT_DIR="$GITHUB_WORKSPACE"
-          fi
-
-          for required in gradlew settings.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml; do
-            if [ ! -f "$PROJECT_DIR/$required" ]; then
-              echo "ERROR: Required project file not found: $required"
-              exit 1
-            fi
-          done
-
-          if [ ! -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.jar" ]; then
-            echo "ERROR: Gradle wrapper JAR is missing"
+          test -s "$PACKAGE_ZIP" || {
+            echo "ERROR: Project ZIP not found"
             exit 1
-          fi
+          }
+
+          PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v6"
+          mkdir -p "$PROJECT_DIR"
+          unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
+
+          for required in \
+            gradlew \
+            settings.gradle.kts \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml \
+            gradle/wrapper/gradle-wrapper.jar; do
+            test -f "$PROJECT_DIR/$required" || {
+              echo "ERROR: Missing $required"
+              exit 1
+            }
+          done
 
           chmod +x "$PROJECT_DIR/gradlew"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        shell: bash
         run: |
-          set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace testDebugUnitTest
+          ./gradlew --no-daemon --no-configuration-cache testDebugUnitTest
 
       - name: Run Android lint
-        shell: bash
         run: |
-          set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace lintDebug
+          ./gradlew --no-daemon --no-configuration-cache lintDebug
 
       - name: Build debug APK
-        shell: bash
         run: |
-          set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleDebug
+          ./gradlew --no-daemon --no-configuration-cache assembleDebug
 
-      - name: Prepare APK artifact
-        shell: bash
+      - name: Verify and prepare APK
         run: |
           set -euo pipefail
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: Expected debug APK was not generated: $APK_PATH"
+          test -s "$APK_PATH" || {
+            echo "ERROR: APK was not generated"
             exit 1
-          fi
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v6.0-Flagship.apk"
+          }
+          mkdir -p dist
+          cp "$APK_PATH" dist/SP-Drive-NextGen-v6.0-Flagship.apk
 
-      - name: Upload v6.0 APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SP-Drive-NextGen-v6.0-Flagship-APK
