@@ -1,10 +1,14 @@
-name: Build SP Drive NextGen v7.0 Flagship APK
+name: Build SP Drive NextGen v7.5 Flagship APK & Signed AAB
 
 on:
   push:
     branches: [main, master]
     paths:
-      - "SP-Drive-NextGen-v7_0-Flagship-SaiParimi.zip"
+      - "SP-Drive-NextGen-*.zip"
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
       - ".github/workflows/build.yml"
   pull_request:
   workflow_dispatch:
@@ -13,12 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: sp-drive-v70-build-${{ github.ref }}
+  group: sp-drive-v75-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Test, lint and build v7.0 APK
+    name: Test, lint, build v7.5 APK + verified signed Play Store AAB
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -62,12 +66,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          PACKAGE_ZIP="SP-Drive-NextGen-v7_0-Flagship-SaiParimi.zip"
-          test -s "$PACKAGE_ZIP" || { echo "ERROR: Project ZIP not found: $PACKAGE_ZIP"; exit 1; }
+          PACKAGE_ZIP=""
+          if [ -f "SP-Drive-NextGen-v7_5-Hero-Car-Fixed-SaiParimi.zip" ]; then
+            PACKAGE_ZIP="SP-Drive-NextGen-v7_5-Hero-Car-Fixed-SaiParimi.zip"
+          else
+            PACKAGE_ZIP="$(ls -1 SP-Drive-NextGen-v7_5*.zip 2>/dev/null | tail -n 1 || ls -1t SP-Drive-NextGen-*.zip 2>/dev/null | head -n 1 || true)"
+          fi
 
-          PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v70"
-          mkdir -p "$PROJECT_DIR"
-          unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
+          if [ -n "$PACKAGE_ZIP" ] && [ -f "$PACKAGE_ZIP" ]; then
+            echo "Using archive: $PACKAGE_ZIP"
+            PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v75"
+            mkdir -p "$PROJECT_DIR"
+            unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
+          else
+            PROJECT_DIR="$GITHUB_WORKSPACE"
+          fi
 
           for required in gradlew settings.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml gradle/wrapper/gradle-wrapper.jar; do
             test -f "$PROJECT_DIR/$required" || { echo "ERROR: Missing $required"; exit 1; }
@@ -103,13 +116,45 @@ jobs:
           set -euo pipefail
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH" || { echo "ERROR: APK was not generated"; exit 1; }
-          mkdir -p dist
-          cp "$APK_PATH" dist/SP-Drive-NextGen-v7.0-Flagship.apk
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v7.5-Hero-Car.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SP-Drive-NextGen-v7.0-Flagship-APK
-          path: dist/SP-Drive-NextGen-v7.0-Flagship.apk
+          name: SP-Drive-NextGen-v7.5-Debug-APK
+          path: dist/SP-Drive-NextGen-v7.5-Hero-Car.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build & verify signed Play Store AAB (when signing secrets are configured)
+        shell: bash
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Release AAB skipped: configure UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD (and optional KEY_ALIAS) in GitHub Actions secrets."
+            exit 0
+          fi
+          cd "$PROJECT_DIR"
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spdrive-upload.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/spdrive-upload.jks"
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace bundleRelease
+          AAB_PATH="$PROJECT_DIR/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB_PATH" || { echo "ERROR: Release AAB was not generated"; exit 1; }
+          jarsigner -verify -strict "$AAB_PATH"
+          mkdir -p "$GITHUB_WORKSPACE/dist-release"
+          cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab"
+
+      - name: Upload signed AAB artifact
+        if: ${{ hashFiles('dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SP-Drive-NextGen-v7.5-Play-Store-AAB
+          path: dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab
           if-no-files-found: error
           retention-days: 30
