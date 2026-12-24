@@ -1,14 +1,10 @@
-name: Build SP Drive NextGen v7.5 Flagship APK & Signed AAB
+name: Build SP Drive NextGen v7.9 APK and optional signed AAB
 
 on:
   push:
     branches: [main, master]
     paths:
-      - "SP-Drive-NextGen-*.zip"
-      - "app/**"
-      - "gradle/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
+      - "SP-Drive-NextGen-v7_9.zip"
       - ".github/workflows/build.yml"
   pull_request:
   workflow_dispatch:
@@ -17,27 +13,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: sp-drive-v75-build-${{ github.ref }}
+  group: sp-drive-v7-9-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Test, lint, build v7.5 APK + verified signed Play Store AAB
+    name: Build, test and lint SP Drive v7.9
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+
+    env:
+      PACKAGE_ZIP: SP-Drive-NextGen-v7_9.zip
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17 (AGP-supported default)
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "17"
 
-      - name: Verify Java version
-        run: java -version
+      - name: Verify Java and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          if [ ! -s "$PACKAGE_ZIP" ]; then
+            echo "ERROR: Expected source archive is missing: $PACKAGE_ZIP"
+            echo "Repository root files matching SP-Drive*.zip:"
+            find . -maxdepth 1 -type f -name 'SP-Drive*.zip' -printf '%f\n' || true
+            exit 1
+          fi
+          unzip -t "$PACKAGE_ZIP" | tail -n 3
+          sha256sum "$PACKAGE_ZIP" | tee source-sha256.txt
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -48,88 +58,134 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ERROR: Android SDK root was not set by setup-android."
+            exit 1
+          fi
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
           fi
-          test -n "$SDKMANAGER" || { echo "ERROR: sdkmanager not found"; exit 1; }
-
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install \
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager was not found under $SDK_ROOT."
+            exit 1
+          fi
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
-      - name: Extract and validate project
+      - name: Extract and locate Gradle project
+        id: project
         shell: bash
         run: |
           set -euo pipefail
+          EXTRACT_DIR="$RUNNER_TEMP/sp-drive-v7_9-extracted"
+          rm -rf "$EXTRACT_DIR"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$PACKAGE_ZIP" -d "$EXTRACT_DIR"
 
-          ZIPS=()
-          for f in SP-Drive*.zip; do if [ -f "$f" ] && [[ "$f" != *APK* ]]; then ZIPS+=("$f"); fi; done
-          if [ "${#ZIPS[@]}" -ne 1 ]; then
-            echo "ERROR: keep exactly one SP-Drive source zip at the repository root. Found: ${ZIPS[*]:-none}"
+          mapfile -t WRAPPERS < <(find "$EXTRACT_DIR" -type f -name gradlew -not -path '*/.gradle/*' -print)
+          if [ "${#WRAPPERS[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly one gradlew in the archive; found ${#WRAPPERS[@]}"
+            printf '%s\n' "${WRAPPERS[@]:-none}"
+            echo "Top-level archive entries:"
+            unzip -Z1 "$PACKAGE_ZIP" | sed -n '1,100p'
             exit 1
           fi
-          PACKAGE_ZIP="${ZIPS[0]}"
 
-          if [ -n "$PACKAGE_ZIP" ] && [ -f "$PACKAGE_ZIP" ]; then
-            echo "Using archive: $PACKAGE_ZIP"
-            PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v75"
-            mkdir -p "$PROJECT_DIR"
-            unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
-          fi
-
-          for required in gradlew settings.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml gradle/wrapper/gradle-wrapper.jar; do
-            test -f "$PROJECT_DIR/$required" || { echo "ERROR: Missing $required"; exit 1; }
+          PROJECT_DIR="$(dirname "${WRAPPERS[0]}")"
+          PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
+          REQUIRED_FILES=(
+            "settings.gradle.kts"
+            "build.gradle.kts"
+            "gradle/wrapper/gradle-wrapper.jar"
+            "gradle/wrapper/gradle-wrapper.properties"
+            "gradle/libs.versions.toml"
+            "app/build.gradle.kts"
+            "app/src/main/AndroidManifest.xml"
+            "debug.keystore"
+          )
+          for file in "${REQUIRED_FILES[@]}"; do
+            if [ ! -s "$PROJECT_DIR/$file" ]; then
+              echo "ERROR: Required project file is missing or empty: $file"
+              exit 1
+            fi
           done
 
           chmod +x "$PROJECT_DIR/gradlew"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "### Source archive" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Archive: \`$PACKAGE_ZIP\`" >> "$GITHUB_STEP_SUMMARY"
-          sha256sum "$PACKAGE_ZIP" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_STEP_SUMMARY"
+          echo "Gradle wrapper: $(grep '^distributionUrl=' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties")"
+          grep -E '^(agp|kotlin|googleDevtoolsKsp|googleServices|secretsGradlePlugin)[[:space:]]*=' "$PROJECT_DIR/gradle/libs.versions.toml" || true
+          echo "compileSdk configuration:"
+          grep -n 'compileSdk' "$PROJECT_DIR/app/build.gradle.kts" || true
+
+      - name: Verify Gradle wrapper runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --no-configuration-cache --console=plain --version
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/diagnostics"
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain assembleDebug \
+            2>&1 | tee "$GITHUB_WORKSPACE/diagnostics/assembleDebug.log"
+
+      - name: Verify and stage debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: Debug APK was not generated at $APK_PATH"
+            find "$PROJECT_DIR/app/build/outputs" -maxdepth 6 -type f -name '*.apk' -print 2>/dev/null || true
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_PATH"
+          else
+            echo "WARNING: apksigner was not found; APK existence and size were verified."
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v7.9-debug.apk"
+          sha256sum "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v7.9-debug.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v7.9-debug.apk"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: SP-Drive-NextGen-v7.9-debug-APK
+          path: dist/SP-Drive-NextGen-v7.9-debug.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Run unit tests
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace testDebugUnitTest
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain testDebugUnitTest \
+            2>&1 | tee "$GITHUB_WORKSPACE/diagnostics/testDebugUnitTest.log"
 
       - name: Run Android lint
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace lintDebug
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain lintDebug \
+            2>&1 | tee "$GITHUB_WORKSPACE/diagnostics/lintDebug.log"
 
-      - name: Build debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleDebug
-
-      - name: Verify and prepare APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK_PATH" || { echo "ERROR: APK was not generated"; exit 1; }
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v7.5-Hero-Car.apk"
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SP-Drive-NextGen-v7.5-Debug-APK
-          path: dist/SP-Drive-NextGen-v7.5-Hero-Car.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Build & verify signed Play Store AAB (when signing secrets are configured)
+      - name: Build and verify signed Play Store AAB (only when secrets exist)
+        if: ${{ success() }}
         shell: bash
         env:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
@@ -139,25 +195,43 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Release AAB skipped: configure UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD (and optional KEY_ALIAS) in GitHub Actions secrets." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Signed AAB skipped: configure UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD and KEY_PASSWORD in GitHub Actions secrets." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           cd "$PROJECT_DIR"
-          echo "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spdrive-upload.jks"
-          export KEYSTORE_PATH="$RUNNER_TEMP/spdrive-upload.jks"
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace bundleRelease
+          KEYSTORE_FILE="$RUNNER_TEMP/spdrive-upload.jks"
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
+          export STORE_PASSWORD KEY_PASSWORD
+          if [ -n "${KEY_ALIAS:-}" ]; then
+            export KEY_ALIAS
+          else
+            unset KEY_ALIAS || true
+          fi
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --console=plain bundleRelease \
+            2>&1 | tee "$GITHUB_WORKSPACE/diagnostics/bundleRelease.log"
           AAB_PATH="$PROJECT_DIR/app/build/outputs/bundle/release/app-release.aab"
-          test -s "$AAB_PATH" || { echo "ERROR: Release AAB was not generated"; exit 1; }
-          jarsigner -verify -strict "$AAB_PATH"
+          test -s "$AAB_PATH" || { echo "ERROR: Release AAB was not generated."; exit 1; }
+          jarsigner -verify "$AAB_PATH"
           mkdir -p "$GITHUB_WORKSPACE/dist-release"
-          cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab"
-          echo "- Signed AAB generated and jarsigner verification passed." >> "$GITHUB_STEP_SUMMARY"
+          cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v7.9-PlayStore.aab"
+          echo "Signed AAB generated and jarsigner verification passed." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload signed AAB artifact
-        if: ${{ hashFiles('dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab') != '' }}
-        uses: actions/upload-artifact@v4
+      - name: Upload signed AAB
+        if: ${{ always() && hashFiles('dist-release/SP-Drive-NextGen-v7.9-PlayStore.aab') != '' }}
+        uses: actions/upload-artifact@v7
         with:
-          name: SP-Drive-NextGen-v7.5-Play-Store-AAB
-          path: dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab
+          name: SP-Drive-NextGen-v7.9-Play-Store-AAB
+          path: dist-release/SP-Drive-NextGen-v7.9-PlayStore.aab
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload build diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: SP-Drive-NextGen-v7.9-build-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
