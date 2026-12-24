@@ -66,20 +66,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          PACKAGE_ZIP=""
-          if [ -f "SP-Drive-NextGen-v7_5-Hero-Car-Fixed-SaiParimi.zip" ]; then
-            PACKAGE_ZIP="SP-Drive-NextGen-v7_5-Hero-Car-Fixed-SaiParimi.zip"
-          else
-            PACKAGE_ZIP="$(ls -1 SP-Drive-NextGen-v7_5*.zip 2>/dev/null | tail -n 1 || ls -1t SP-Drive-NextGen-*.zip 2>/dev/null | head -n 1 || true)"
+          ZIPS=()
+          for f in SP-Drive*.zip; do if [ -f "$f" ] && [[ "$f" != *APK* ]]; then ZIPS+=("$f"); fi; done
+          if [ "${#ZIPS[@]}" -ne 1 ]; then
+            echo "ERROR: keep exactly one SP-Drive source zip at the repository root. Found: ${ZIPS[*]:-none}"
+            exit 1
           fi
+          PACKAGE_ZIP="${ZIPS[0]}"
 
           if [ -n "$PACKAGE_ZIP" ] && [ -f "$PACKAGE_ZIP" ]; then
             echo "Using archive: $PACKAGE_ZIP"
             PROJECT_DIR="$GITHUB_WORKSPACE/extracted-v75"
             mkdir -p "$PROJECT_DIR"
             unzip -q -o "$PACKAGE_ZIP" -d "$PROJECT_DIR"
-          else
-            PROJECT_DIR="$GITHUB_WORKSPACE"
           fi
 
           for required in gradlew settings.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml gradle/wrapper/gradle-wrapper.jar; do
@@ -88,6 +87,9 @@ jobs:
 
           chmod +x "$PROJECT_DIR/gradlew"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "### Source archive" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Archive: \`$PACKAGE_ZIP\`" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$PACKAGE_ZIP" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Run unit tests
         shell: bash
@@ -137,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Release AAB skipped: configure UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD (and optional KEY_ALIAS) in GitHub Actions secrets."
+            echo "Release AAB skipped: configure UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD (and optional KEY_ALIAS) in GitHub Actions secrets." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           cd "$PROJECT_DIR"
@@ -149,6 +151,7 @@ jobs:
           jarsigner -verify -strict "$AAB_PATH"
           mkdir -p "$GITHUB_WORKSPACE/dist-release"
           cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab"
+          echo "- Signed AAB generated and jarsigner verification passed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload signed AAB artifact
         if: ${{ hashFiles('dist-release/SP-Drive-NextGen-v7.5-PlayStore.aab') != '' }}
