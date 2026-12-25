@@ -1,4 +1,4 @@
-name: Build SP Drive NextGen v9.1 Exterior Profiles APK and optional signed AAB
+name: Build SP-Drive-NextGen-v9_1-Exterior-Visual-Upgrade Profiles APK and optional signed AAB
 
 on:
   push:
@@ -29,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
@@ -79,7 +79,7 @@ jobs:
           mapfile -t WRAPPERS < <(find "$EXTRACT_DIR" -type f -name gradlew -not -path '*/.gradle/*' -print)
           if [ "${#WRAPPERS[@]}" -ne 1 ]; then
             echo "Expected exactly one gradlew; found ${#WRAPPERS[@]}"
-            printf '%s\\n' "${WRAPPERS[@]:-none}"
+            printf '%s\n' "${WRAPPERS[@]:-none}"
             exit 1
           fi
           PROJECT_DIR="$(cd "$(dirname "${WRAPPERS[0]}")" && pwd)"
@@ -89,6 +89,9 @@ jobs:
             test -s "$PROJECT_DIR/$f" || { echo "Missing project file: $f"; exit 1; }
           done
           grep -q 'versionName = "9.1"' "$PROJECT_DIR/app/build.gradle.kts" || { echo "Archive is not app version 9.1"; exit 1; }
+          GLB_COUNT=$(find "$PROJECT_DIR/app/src/main/assets/models/vehicles" -maxdepth 1 -name '*.glb' | wc -l)
+          echo "Bundled vehicle GLB profiles: $GLB_COUNT" >> "$GITHUB_STEP_SUMMARY"
+          test "$GLB_COUNT" -ge 7 || { echo "Expected >= 7 vehicle GLB profiles, found $GLB_COUNT"; exit 1; }
           chmod +x "$PROJECT_DIR/gradlew"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project root: $PROJECT_DIR" >> "$GITHUB_STEP_SUMMARY"
@@ -125,7 +128,7 @@ jobs:
           sha256sum "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v9.1-Debug.apk"
 
       - name: Upload v9.1 debug APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: SP-Drive-NextGen-v9.1-Debug-APK
           path: dist/SP-Drive-NextGen-v9.1-Debug.apk
@@ -179,7 +182,7 @@ jobs:
 
       - name: Upload signed AAB
         if: ${{ success() && hashFiles('dist-release/SP-Drive-NextGen-v9.1-PlayStore.aab') != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: SP-Drive-NextGen-v9.1-Play-Store-AAB
           path: dist-release/SP-Drive-NextGen-v9.1-PlayStore.aab
@@ -188,7 +191,7 @@ jobs:
 
       - name: Upload diagnostics
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: SP-Drive-NextGen-v9.1-Build-Diagnostics
           path: |
