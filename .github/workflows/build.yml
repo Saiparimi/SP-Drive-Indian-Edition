@@ -1,14 +1,14 @@
-name: Build SP Drive NextGen v9.0 Flagship APK and optional signed AAB
+name: Build SP Drive NextGen v9.1 Exterior Profiles APK and optional signed AAB
 
 on:
   push:
     branches: [main, master]
     paths:
-      - "SP-Drive-NextGen-v9_0-Flagship-Visual-Upgrade.zip"
+      - "SP-Drive-NextGen-v9_1-Exterior-Visual-Upgrade.zip"
       - ".github/workflows/build.yml"
   pull_request:
     paths:
-      - "SP-Drive-NextGen-v9_0-Flagship-Visual-Upgrade.zip"
+      - "SP-Drive-NextGen-v9_1-Exterior-Visual-Upgrade.zip"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -16,23 +16,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: sp-drive-v9-build-${{ github.ref }}
+  group: sp-drive-v9-1-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build, verify, test and lint SP Drive v9.0
+    name: Build, verify, test and lint SP Drive v9.1 with exterior GLB profiles
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      PACKAGE_ZIP: SP-Drive-NextGen-v9_0-Flagship-Visual-Upgrade.zip
+      PACKAGE_ZIP: SP-Drive-NextGen-v9_1-Exterior-Visual-Upgrade.zip
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -68,7 +68,7 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
-      - name: Extract and validate v9.0 project
+      - name: Extract and validate v9.1 project
         shell: bash
         run: |
           set -euo pipefail
@@ -88,7 +88,7 @@ jobs:
             app/build.gradle.kts app/src/main/AndroidManifest.xml debug.keystore; do
             test -s "$PROJECT_DIR/$f" || { echo "Missing project file: $f"; exit 1; }
           done
-          grep -q 'versionName = "9.0"' "$PROJECT_DIR/app/build.gradle.kts" || { echo "Archive is not app version 9.0"; exit 1; }
+          grep -q 'versionName = "9.1"' "$PROJECT_DIR/app/build.gradle.kts" || { echo "Archive is not app version 9.1"; exit 1; }
           chmod +x "$PROJECT_DIR/gradlew"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project root: $PROJECT_DIR" >> "$GITHUB_STEP_SUMMARY"
@@ -121,14 +121,14 @@ jobs:
           test -x "$APKSIGNER" || { echo "apksigner missing"; exit 1; }
           "$APKSIGNER" verify --verbose "$APK_PATH"
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v9.0-Debug.apk"
-          sha256sum "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v9.0-Debug.apk"
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v9.1-Debug.apk"
+          sha256sum "$GITHUB_WORKSPACE/dist/SP-Drive-NextGen-v9.1-Debug.apk"
 
-      - name: Upload v9.0 debug APK
-        uses: actions/upload-artifact@v4
+      - name: Upload v9.1 debug APK
+        uses: actions/upload-artifact@v7
         with:
-          name: SP-Drive-NextGen-v9.0-Debug-APK
-          path: dist/SP-Drive-NextGen-v9.0-Debug.apk
+          name: SP-Drive-NextGen-v9.1-Debug-APK
+          path: dist/SP-Drive-NextGen-v9.1-Debug.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -175,22 +175,22 @@ jobs:
           test -s "$AAB_PATH" || { echo "Release AAB was not generated"; exit 1; }
           jarsigner -verify -strict "$AAB_PATH"
           mkdir -p "$GITHUB_WORKSPACE/dist-release"
-          cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v9.0-PlayStore.aab"
+          cp "$AAB_PATH" "$GITHUB_WORKSPACE/dist-release/SP-Drive-NextGen-v9.1-PlayStore.aab"
 
       - name: Upload signed AAB
-        if: ${{ success() && hashFiles('dist-release/SP-Drive-NextGen-v9.0-PlayStore.aab') != '' }}
-        uses: actions/upload-artifact@v4
+        if: ${{ success() && hashFiles('dist-release/SP-Drive-NextGen-v9.1-PlayStore.aab') != '' }}
+        uses: actions/upload-artifact@v7
         with:
-          name: SP-Drive-NextGen-v9.0-Play-Store-AAB
-          path: dist-release/SP-Drive-NextGen-v9.0-PlayStore.aab
+          name: SP-Drive-NextGen-v9.1-Play-Store-AAB
+          path: dist-release/SP-Drive-NextGen-v9.1-PlayStore.aab
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload diagnostics
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: SP-Drive-NextGen-v9.0-Build-Diagnostics
+          name: SP-Drive-NextGen-v9.1-Build-Diagnostics
           path: |
             diagnostics/
             source-sha256.txt
